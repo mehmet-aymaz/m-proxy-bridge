@@ -9,7 +9,7 @@ android {
 
     defaultConfig {
         applicationId = "com.mproxy.bridge"
-        minSdk = 24
+        minSdk = 23
         targetSdk = 34
         versionCode = 8
         versionName = "1.1.6"
@@ -47,12 +47,12 @@ android {
         }
     }
 
-    // Only build arm64-v8a — covers 95%+ of modern Android devices
+    // Build both arm64-v8a (modern 64-bit) and armeabi-v7a (older/low-end 32-bit devices)
     splits {
         abi {
             isEnable = true
             reset()
-            include("arm64-v8a")
+            include("arm64-v8a", "armeabi-v7a")
             isUniversalApk = false
         }
     }
@@ -76,13 +76,12 @@ android {
             )
         }
         jniLibs {
-            // Exclude non-arm64 native libs from bundled AARs (e.g. libbox)
+            // Keep arm64-v8a and armeabi-v7a native libs; exclude x86/x86_64 emulator-only libs
             excludes += listOf(
-                "lib/armeabi-v7a/**",
                 "lib/x86/**",
                 "lib/x86_64/**",
             )
-            // Compress .so files in APK → reduces APK size from ~52MB to ~20MB
+            // Compress .so files in APK → reduces APK size
             // (Installed size on device remains the same)
             useLegacyPackaging = true
         }

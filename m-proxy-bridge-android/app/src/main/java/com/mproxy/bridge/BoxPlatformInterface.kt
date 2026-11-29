@@ -245,7 +245,15 @@ class BoxPlatformInterface(
         Log.d(TAG, "=== startDefaultInterfaceMonitor ===")
         defaultInterfaceListener = listener
         try {
-            connectivityManager.registerDefaultNetworkCallback(networkCallback)
+            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.N) {
+                connectivityManager.registerDefaultNetworkCallback(networkCallback)
+            } else {
+                // API 23 (Android 6.0) lacks registerDefaultNetworkCallback; monitor default networks via NetworkRequest
+                val request = android.net.NetworkRequest.Builder()
+                    .addCapability(android.net.NetworkCapabilities.NET_CAPABILITY_INTERNET)
+                    .build()
+                connectivityManager.registerNetworkCallback(request, networkCallback)
+            }
             val activeNetwork = connectivityManager.activeNetwork
             if (activeNetwork != null) {
                 val linkProperties = connectivityManager.getLinkProperties(activeNetwork)

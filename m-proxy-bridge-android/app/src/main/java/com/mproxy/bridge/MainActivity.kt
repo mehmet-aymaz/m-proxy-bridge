@@ -903,90 +903,119 @@ class MainActivity : AppCompatActivity() {
     private fun showProxyConfigDialog() {
         val prefs = getSharedPreferences("mproxy_bridge_prefs", Context.MODE_PRIVATE)
         val isTr = currentLang == "TR"
-        val isManual = prefs.getBoolean("manual_mode", false)
+        var selectedManual = prefs.getBoolean("manual_mode", false)
         val currentGateway = getGatewayIp()
         val savedIp = prefs.getString("manual_ip", "") ?: ""
         val savedPort = prefs.getInt("manual_port", 0)
-        val savedProto = prefs.getString("manual_protocol", "AUTO") ?: "AUTO"
+        var selectedProto = prefs.getString("manual_protocol", "AUTO") ?: "AUTO"
 
-        val layout = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(56, 36, 56, 16)
+        val dialog = BottomSheetDialog(this, R.style.BottomSheetDialogTheme)
+        val sheetView = LayoutInflater.from(this).inflate(R.layout.dialog_proxy_settings, null)
+
+        val titleTv = sheetView.findViewById<TextView>(R.id.proxy_sheet_title)
+        val subtitleTv = sheetView.findViewById<TextView>(R.id.proxy_sheet_subtitle)
+        val btnClose = sheetView.findViewById<View>(R.id.btn_close_proxy)
+
+        val btnAuto = sheetView.findViewById<LinearLayout>(R.id.btn_mode_auto)
+        val checkAuto = sheetView.findViewById<ImageView>(R.id.check_mode_auto)
+        val labelAuto = sheetView.findViewById<TextView>(R.id.label_mode_auto)
+        val sublabelAuto = sheetView.findViewById<TextView>(R.id.sublabel_mode_auto)
+
+        val btnManual = sheetView.findViewById<LinearLayout>(R.id.btn_mode_manual)
+        val checkManual = sheetView.findViewById<ImageView>(R.id.check_mode_manual)
+        val labelManual = sheetView.findViewById<TextView>(R.id.label_mode_manual)
+        val sublabelManual = sheetView.findViewById<TextView>(R.id.sublabel_mode_manual)
+
+        val manualContainer = sheetView.findViewById<LinearLayout>(R.id.manual_fields_container)
+        val labelIp = sheetView.findViewById<TextView>(R.id.label_manual_ip)
+        val inputIp = sheetView.findViewById<android.widget.EditText>(R.id.input_manual_ip)
+        val labelPort = sheetView.findViewById<TextView>(R.id.label_manual_port)
+        val inputPort = sheetView.findViewById<android.widget.EditText>(R.id.input_manual_port)
+        val labelProto = sheetView.findViewById<TextView>(R.id.label_manual_proto)
+
+        val chipAuto = sheetView.findViewById<TextView>(R.id.chip_proto_auto)
+        val chipSocks = sheetView.findViewById<TextView>(R.id.chip_proto_socks5)
+        val chipHttp = sheetView.findViewById<TextView>(R.id.chip_proto_http)
+        val btnSave = sheetView.findViewById<Button>(R.id.btn_save_proxy)
+
+        // Localization
+        if (isTr) {
+            titleTv.text = "DİNAMİK PROXY AYARLARI"
+            subtitleTv.text = "Ağdaki portu otomatik bul veya manuel belirle"
+            labelAuto.text = "OTOMATİK (DİNAMİK KEŞİF)"
+            sublabelAuto.text = "Tüm açık SOCKS5 / HTTP portlarını otomatik algılar"
+            labelManual.text = "MANUEL SABİTLEME"
+            sublabelManual.text = "Belirli bir IP, Port ve Protokole sabitlenir"
+            labelIp.text = "SUNUCU IP (BOŞ = OTO)"
+            inputIp.hint = currentGateway
+            labelPort.text = "PORT"
+            labelProto.text = "PROTOKOL"
+            btnSave.text = "UYGULA VE KAYDET"
+        } else {
+            titleTv.text = "DYNAMIC PROXY SETTINGS"
+            subtitleTv.text = "Auto-discover open ports or lock a manual target"
+            labelAuto.text = "AUTOMATIC (DYNAMIC DISCOVERY)"
+            sublabelAuto.text = "Automatically detects any open SOCKS5 / HTTP port"
+            labelManual.text = "MANUAL OVERRIDE"
+            sublabelManual.text = "Lock to a specific IP, Port and Protocol"
+            labelIp.text = "SERVER IP (EMPTY = AUTO)"
+            inputIp.hint = currentGateway
+            labelPort.text = "PORT"
+            labelProto.text = "PROTOCOL"
+            btnSave.text = "APPLY & SAVE"
         }
 
-        val infoTv = TextView(this).apply {
-            text = if (isTr) {
-                "Varsayılan olarak ağdaki herhangi bir açık SOCKS5 / HTTP proxy portu dinamik olarak bulunur. İsterseniz manuel değer sabitleyebilirsiniz."
+        if (savedIp.isNotEmpty()) inputIp.setText(savedIp)
+        if (savedPort > 0) inputPort.setText(savedPort.toString())
+
+        fun refreshModeUi() {
+            if (!selectedManual) {
+                btnAuto.setBackgroundResource(R.drawable.bg_lang_item_selected)
+                checkAuto.visibility = View.VISIBLE
+                btnManual.setBackgroundResource(R.drawable.bg_lang_item_unselected)
+                checkManual.visibility = View.GONE
+                manualContainer.visibility = View.GONE
             } else {
-                "By default, any open SOCKS5 / HTTP proxy port on the network is discovered dynamically. You can also pin a manual target."
+                btnAuto.setBackgroundResource(R.drawable.bg_lang_item_unselected)
+                checkAuto.visibility = View.GONE
+                btnManual.setBackgroundResource(R.drawable.bg_lang_item_selected)
+                checkManual.visibility = View.VISIBLE
+                manualContainer.visibility = View.VISIBLE
             }
-            textSize = 13f
-            setPadding(0, 0, 0, 20)
         }
-        layout.addView(infoTv)
 
-        val ipInput = android.widget.EditText(this).apply {
-            hint = if (isTr) "Sunucu IP (Boş = Otomatik: $currentGateway)" else "Server IP (Empty = Auto: $currentGateway)"
-            setText(if (isManual && savedIp.isNotEmpty()) savedIp else "")
-            setSingleLine(true)
-        }
-        layout.addView(ipInput)
-
-        val portInput = android.widget.EditText(this).apply {
-            hint = if (isTr) "Port (örn: 8000, 10808)" else "Port (e.g. 8000, 10808)"
-            inputType = android.text.InputType.TYPE_CLASS_NUMBER
-            setText(if (isManual && savedPort > 0) savedPort.toString() else "")
-            setSingleLine(true)
-        }
-        layout.addView(portInput)
-
-        val protoGroup = android.widget.RadioGroup(this).apply {
-            orientation = android.widget.RadioGroup.HORIZONTAL
-            setPadding(0, 16, 0, 0)
-        }
-        val rbAuto = android.widget.RadioButton(this).apply { text = "AUTO"; id = View.generateViewId() }
-        val rbSocks = android.widget.RadioButton(this).apply { text = "SOCKS5"; id = View.generateViewId() }
-        val rbHttp = android.widget.RadioButton(this).apply { text = "HTTP"; id = View.generateViewId() }
-        protoGroup.addView(rbAuto)
-        protoGroup.addView(rbSocks)
-        protoGroup.addView(rbHttp)
-        when (savedProto) {
-            "SOCKS5" -> protoGroup.check(rbSocks.id)
-            "HTTP" -> protoGroup.check(rbHttp.id)
-            else -> protoGroup.check(rbAuto.id)
-        }
-        layout.addView(protoGroup)
-
-        AlertDialog.Builder(this)
-            .setTitle(if (isTr) "Dinamik Proxy Ayarları" else "Dynamic Proxy Settings")
-            .setView(layout)
-            .setPositiveButton(if (isTr) "Kaydet (Manuel)" else "Save (Manual)") { _, _ ->
-                val portStr = portInput.text.toString().trim()
-                val portVal = portStr.toIntOrNull() ?: 0
-                if (portVal !in 1..65535) {
-                    Toast.makeText(
-                        this,
-                        if (isTr) "Geçerli bir port girin (1-65535) veya Otomatik seçin." else "Enter a valid port (1-65535) or select Auto.",
-                        Toast.LENGTH_SHORT
-                    ).show()
-                    return@setPositiveButton
+        fun refreshProtoUi() {
+            val chips = listOf(chipAuto to "AUTO", chipSocks to "SOCKS5", chipHttp to "HTTP")
+            for ((chip, key) in chips) {
+                if (selectedProto == key) {
+                    chip.setBackgroundResource(R.drawable.bg_lang_item_selected)
+                    chip.setTextColor(android.graphics.Color.parseColor("#00E5FF"))
+                } else {
+                    chip.setBackgroundResource(R.drawable.bg_lang_item_unselected)
+                    chip.setTextColor(android.graphics.Color.parseColor("#B3FFFFFF"))
                 }
-                val ipVal = ipInput.text.toString().trim()
-                val protoVal = when (protoGroup.checkedRadioButtonId) {
-                    rbSocks.id -> "SOCKS5"
-                    rbHttp.id -> "HTTP"
-                    else -> "AUTO"
-                }
-                prefs.edit()
-                    .putBoolean("manual_mode", true)
-                    .putString("manual_ip", ipVal)
-                    .putInt("manual_port", portVal)
-                    .putString("manual_protocol", protoVal)
-                    .apply()
-                vpnDetectedPort = portVal
-                updateUi(vpnState, null)
             }
-            .setNeutralButton(if (isTr) "Otomatik (Dinamik)" else "Auto (Dynamic)") { _, _ ->
+        }
+
+        refreshModeUi()
+        refreshProtoUi()
+
+        btnClose.setOnClickListener { dialog.dismiss() }
+        btnAuto.setOnClickListener {
+            selectedManual = false
+            refreshModeUi()
+        }
+        btnManual.setOnClickListener {
+            selectedManual = true
+            refreshModeUi()
+        }
+        chipAuto.setOnClickListener { selectedProto = "AUTO"; refreshProtoUi() }
+        chipSocks.setOnClickListener { selectedProto = "SOCKS5"; refreshProtoUi() }
+        chipHttp.setOnClickListener { selectedProto = "HTTP"; refreshProtoUi() }
+
+        btnSave.setOnClickListener {
+            val wasActive = vpnActive
+            if (!selectedManual) {
                 prefs.edit()
                     .putBoolean("manual_mode", false)
                     .remove("manual_ip")
@@ -1001,9 +1030,52 @@ class MainActivity : AppCompatActivity() {
                     if (isTr) "Tam dinamik port keşfi aktif edildi." else "Full dynamic port discovery enabled.",
                     Toast.LENGTH_SHORT
                 ).show()
+                dialog.dismiss()
+                if (wasActive) {
+                    stopBridgeService()
+                    mainHandler.postDelayed({ prepareAndStartVpn() }, 700)
+                }
+            } else {
+                val portVal = inputPort.text.toString().trim().toIntOrNull() ?: 0
+                if (portVal !in 1..65535) {
+                    Toast.makeText(
+                        this,
+                        if (isTr) "Geçerli bir port girin (1-65535)." else "Enter a valid port (1-65535).",
+                        Toast.LENGTH_SHORT
+                    ).show()
+                    return@setOnClickListener
+                }
+                val ipVal = inputIp.text.toString().trim()
+                prefs.edit()
+                    .putBoolean("manual_mode", true)
+                    .putString("manual_ip", ipVal)
+                    .putInt("manual_port", portVal)
+                    .putString("manual_protocol", selectedProto)
+                    .apply()
+                vpnDetectedPort = portVal
+                if (selectedProto == "SOCKS5" || selectedProto == "HTTP") {
+                    vpnDetectedProtocol = selectedProto
+                }
+                updateUi(vpnState, null)
+                Toast.makeText(
+                    this,
+                    if (isTr) "Manuel proxy kaydedildi." else "Manual proxy saved.",
+                    Toast.LENGTH_SHORT
+                ).show()
+                dialog.dismiss()
+                if (wasActive) {
+                    stopBridgeService()
+                    mainHandler.postDelayed({ prepareAndStartVpn() }, 700)
+                }
             }
-            .setNegativeButton(if (isTr) "İptal" else "Cancel", null)
-            .show()
+        }
+
+        dialog.setContentView(sheetView)
+        val parent = sheetView.parent as? View
+        parent?.setBackgroundColor(android.graphics.Color.TRANSPARENT)
+        dialog.behavior.state = com.google.android.material.bottomsheet.BottomSheetBehavior.STATE_EXPANDED
+        dialog.behavior.skipCollapsed = true
+        dialog.show()
     }
 
 
@@ -1180,13 +1252,30 @@ class MainActivity : AppCompatActivity() {
                     val assets = json.optJSONArray("assets")
                     var apkUrl: String? = null
                     if (assets != null) {
+                        val apkAssets = mutableListOf<Pair<String, String>>()
                         for (i in 0 until assets.length()) {
                             val asset = assets.getJSONObject(i)
                             val name = asset.optString("name", "")
-                            if (name.endsWith(".apk")) {
-                                apkUrl = asset.optString("browser_download_url", "")
+                            val url = asset.optString("browser_download_url", "")
+                            if (name.endsWith(".apk") && url.isNotEmpty()) {
+                                apkAssets.add(name to url)
+                            }
+                        }
+                        // Match device's preferred ABI first so 32-bit devices don't download arm64-only APKs
+                        for (abi in Build.SUPPORTED_ABIS) {
+                            val match = apkAssets.firstOrNull { it.first.contains(abi, ignoreCase = true) }
+                            if (match != null) {
+                                apkUrl = match.second
                                 break
                             }
+                        }
+                        if (apkUrl == null) {
+                            apkUrl = apkAssets.firstOrNull { (name, _) ->
+                                name.contains("universal", ignoreCase = true) ||
+                                    (!name.contains("arm64", ignoreCase = true) &&
+                                        !name.contains("armeabi", ignoreCase = true) &&
+                                        !name.contains("x86", ignoreCase = true))
+                            }?.second
                         }
                     }
 
