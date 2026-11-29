@@ -56,9 +56,17 @@ class BridgeVpnService : VpnService() {
         var lastIpAddress: String? = null
 
         @Volatile
-        var detectedPort = 10808
+        var detectedPort = 0
 
-        val CANDIDATE_PORTS = intArrayOf(10808, 7071, 1080, 10809, 8080, 7890)
+        @Volatile
+        var detectedProtocol = "SOCKS5"
+
+        private val PRIORITY_PORTS = intArrayOf(
+            10808, 8000, 1080, 7071, 8080, 7890, 7897, 8888, 9090,
+            8118, 3128, 1081, 1082, 1086, 2080, 2081, 4444, 5555,
+            6666, 7777, 8001, 8008, 8081, 8088, 8880, 9000, 9050,
+            9080, 9999, 10080, 10800, 10809, 10810, 20808, 20809
+        )
     }
 
     @Volatile
@@ -244,14 +252,23 @@ class BridgeVpnService : VpnService() {
         return "192.168.49.1"
     }
 
+    private fun getTargetGatewayIp(): String {
+        val prefs = getSharedPreferences("mproxy_bridge_prefs", Context.MODE_PRIVATE)
+        if (prefs.getBoolean("manual_mode", false)) {
+            val manualIp = prefs.getString("manual_ip", "")?.trim() ?: ""
+            if (manualIp.isNotEmpty()) return manualIp
+        }
+        return getGatewayIp()
+    }
+
     private val checkRunnable = object : Runnable {
         override fun run() {
             if (isActive) {
                 Thread({
-                    val gatewayIp = getGatewayIp()
-                    val reachable = checkSocksReachable(gatewayIp, detectedPort)
+                    val gatewayIp = getTargetGatewayIp()
+                    val reachable = detectedPort > 0 && checkProxyReachable(gatewayIp, detectedPort)
                     if (!reachable && isActive) {
-                        Log.w(TAG, "SOCKS5 bridge at $gatewayIp:$detectedPort is no longer reachable. Reconnecting...")
+                        Log.w(TAG, "$detectedProtocol bridge at $gatewayIp:$detectedPort is no longer reachable. Reconnecting...")
                         mainHandler.post {
                             if (isActive) {
                                 val prefs = getSharedPreferences("mproxy_bridge_prefs", Context.MODE_PRIVATE)
@@ -456,16 +473,16 @@ class BridgeVpnService : VpnService() {
 
         Thread({
             try {
-                val gatewayIp = getGatewayIp()
-                val activePort = detectActiveProxyPort(gatewayIp)
-                if (activePort == null) {
-                    Log.e(TAG, "No active proxy found on $gatewayIp (checked ${CANDIDATE_PORTS.joinToString()})")
+                val gatewayIp = getTargetGatewayIp()
+                val activeProxy = detectActiveProxy(gatewayIp)
+                if (activeProxy == null) {
+                    Log.e(TAG, "No active proxy found on $gatewayIp via dynamic discovery")
                     mainHandler.post {
                         val prefs = getSharedPreferences("mproxy_bridge_prefs", Context.MODE_PRIVATE)
                         val shouldAuto = prefs.getBoolean("should_auto_connect", true)
                         if (shouldAuto) {
-                            broadcastState(STATE_CONNECTING, "Proxy sunucusu aranıyor ($gatewayIp)...")
-                            updateNotification("Proxy aranıyor ($gatewayIp)... Wi-Fi kontrol edin.")
+                            broadcastState(STATE_CONNECTING, "Dinamik proxy aranıyor ($gatewayIp)...")
+                            updateNotification("Proxy taranıyor ($gatewayIp)... Wi-Fi kontrol edin.")
                             
                             // Release locks while waiting
                             releaseLocks()
@@ -473,7 +490,7 @@ class BridgeVpnService : VpnService() {
                             startDisconnectTimeout()
                             
                             mainHandler.removeCallbacks(retryRunnable)
-                            mainHandler.postDelayed(retryRunnable, 500)
+                            mainHandler.postDelayed(retryRunnable, 1500)
                         } else {
                             broadcastState(STATE_DISCONNECTED, "Proxy sunucusuna erişilemedi ($gatewayIp). Lütfen Wi-Fi ve proxy paylaşımını kontrol edin.")
                             stopVpn()
@@ -482,11 +499,16 @@ class BridgeVpnService : VpnService() {
                     return@Thread
                 }
 
-                detectedPort = activePort
-                Log.i(TAG, "Active proxy confirmed at $gatewayIp:$activePort. Launching VPN engine...")
+                detectedPort = activeProxy.port
+                detectedProtocol = activeProxy.protocol
+                getSharedPreferences("mproxy_bridge_prefs", Context.MODE_PRIVATE).edit()
+                    .putInt("last_detected_port", activeProxy.port)
+                    .putString("last_detected_protocol", activeProxy.protocol)
+                    .apply()
+                Log.i(TAG, "Active proxy confirmed at $gatewayIp:${activeProxy.port} (${activeProxy.protocol}). Launching VPN engine...")
 
                 mainHandler.post {
-                    runVpnEngine(gatewayIp, activePort)
+                    runVpnEngine(gatewayIp, activeProxy.port, activeProxy.protocol)
                 }
             } finally {
                 isPrecheckRunning = false
@@ -494,7 +516,11 @@ class BridgeVpnService : VpnService() {
         }, "vpn-prestart-check").start()
     }
 
-    private fun runVpnEngine(gatewayIp: String, proxyPort: Int = detectedPort) {
+    private fun runVpnEngine(
+        gatewayIp: String,
+        proxyPort: Int = detectedPort,
+        proxyProtocol: String = detectedProtocol
+    ) {
         try {
             // Step 2: Setup libbox
             if (!libboxReady) {
@@ -510,6 +536,27 @@ class BridgeVpnService : VpnService() {
                 Libbox.setup(setupOpts)
                 libboxReady = true
                 Log.d(TAG, "Libbox setup completed successfully")
+            }
+
+            val bridgeOutboundJson = if (proxyProtocol == "HTTP") {
+                """
+                {
+                  "type": "http",
+                  "tag": "bridge-out",
+                  "server": "$gatewayIp",
+                  "server_port": $proxyPort
+                }
+                """.trimIndent()
+            } else {
+                """
+                {
+                  "type": "socks",
+                  "tag": "bridge-out",
+                  "server": "$gatewayIp",
+                  "server_port": $proxyPort,
+                  "version": "5"
+                }
+                """.trimIndent()
             }
 
             // Step 3: sing-box config JSON
@@ -564,13 +611,7 @@ class BridgeVpnService : VpnService() {
                 }
               ],
               "outbounds": [
-                {
-                  "type": "socks",
-                  "tag": "bridge-out",
-                  "server": "$gatewayIp",
-                  "server_port": $proxyPort,
-                  "version": "5"
-                },
+                $bridgeOutboundJson,
                 {
                   "type": "dns",
                   "tag": "dns-out"
@@ -588,6 +629,10 @@ class BridgeVpnService : VpnService() {
                 "auto_detect_interface": true,
                 "final": "bridge-out",
                 "rules": [
+                  {
+                    "protocol": "dns",
+                    "action": "hijack-dns"
+                  },
                   {
                     "port": [53],
                     "action": "hijack-dns"
@@ -650,7 +695,7 @@ class BridgeVpnService : VpnService() {
                     acquireLocks()
                     
                     broadcastState(STATE_CONNECTED, null)
-                    updateNotification("Proxy Köprüsü Aktif ($gatewayIp:$proxyPort)")
+                    updateNotification("Proxy Köprüsü Aktif ($proxyProtocol · $gatewayIp:$proxyPort)")
                     startWifiDirectKeepAlive(gatewayIp)
                     service.start()
                 } catch (e: Throwable) {
@@ -704,33 +749,207 @@ class BridgeVpnService : VpnService() {
         }
     }
 
-    private fun detectActiveProxyPort(ip: String): Int? {
-        val candidatePorts = mutableListOf<Int>()
-        candidatePorts.add(detectedPort)
-        for (p in CANDIDATE_PORTS) {
-            if (!candidatePorts.contains(p)) {
-                candidatePorts.add(p)
+    private data class DetectedProxy(val port: Int, val protocol: String)
+
+    private fun detectActiveProxy(ip: String): DetectedProxy? {
+        val prefs = getSharedPreferences("mproxy_bridge_prefs", Context.MODE_PRIVATE)
+
+        // 1. Check optional manual override (Clash Verge style manual lock)
+        if (prefs.getBoolean("manual_mode", false)) {
+            val manualPort = prefs.getInt("manual_port", 0)
+            if (manualPort in 1..65535) {
+                val manualProto = prefs.getString("manual_protocol", "AUTO") ?: "AUTO"
+                if (manualProto == "SOCKS5" || manualProto == "HTTP") {
+                    if (checkProxyReachable(ip, manualPort)) {
+                        return DetectedProxy(manualPort, manualProto)
+                    }
+                    return null
+                } else {
+                    val detected = probeProxyProtocol(ip, manualPort, 800)
+                    if (detected != null) return DetectedProxy(manualPort, detected)
+                    if (checkProxyReachable(ip, manualPort)) return DetectedProxy(manualPort, "SOCKS5")
+                    return null
+                }
             }
         }
-        for (port in candidatePorts) {
-            var socket: Socket? = null
+
+        // 2. Phase 1: Parallel probe of last used + priority ports (instant discovery)
+        val priorityList = ArrayList<Int>()
+        val lastPort = prefs.getInt("last_detected_port", 0)
+        if (lastPort in 1..65535) priorityList.add(lastPort)
+        if (detectedPort in 1..65535 && !priorityList.contains(detectedPort)) priorityList.add(detectedPort)
+        for (p in PRIORITY_PORTS) {
+            if (!priorityList.contains(p)) priorityList.add(p)
+        }
+
+        val phase1Results = java.util.concurrent.ConcurrentHashMap<Int, String>()
+        val phase1Exec = java.util.concurrent.Executors.newFixedThreadPool(24)
+        val phase1Latch = java.util.concurrent.CountDownLatch(priorityList.size)
+        for (port in priorityList) {
+            phase1Exec.execute {
+                try {
+                    val proto = probeProxyProtocol(ip, port, 350)
+                    if (proto != null) {
+                        phase1Results[port] = proto
+                    }
+                } finally {
+                    phase1Latch.countDown()
+                }
+            }
+        }
+        try {
+            phase1Latch.await(2400, java.util.concurrent.TimeUnit.MILLISECONDS)
+        } catch (_: InterruptedException) {}
+        phase1Exec.shutdownNow()
+
+        // Prefer SOCKS5 over HTTP according to priority order
+        for (port in priorityList) {
+            if (phase1Results[port] == "SOCKS5") {
+                Log.i(TAG, "Phase 1 found SOCKS5 proxy at $ip:$port")
+                return DetectedProxy(port, "SOCKS5")
+            }
+        }
+        for (port in priorityList) {
+            if (phase1Results[port] == "HTTP") {
+                Log.i(TAG, "Phase 1 found HTTP proxy at $ip:$port")
+                return DetectedProxy(port, "HTTP")
+            }
+        }
+
+        // 3. Phase 2: Full dynamic port scan (1024..65535) for any custom sharing port
+        Log.i(TAG, "Phase 1 found no proxy on $ip, starting full dynamic port discovery...")
+        val fastRst = isFastRejectNetwork(ip)
+        val connectTimeout = if (fastRst) 100 else 160
+        val maxScanMs = if (fastRst) 4200L else 2200L
+        val maxPort = if (fastRst) 65535 else 15000
+
+        val prioritySet = priorityList.toHashSet()
+        val foundSocks = java.util.concurrent.atomic.AtomicReference<DetectedProxy?>(null)
+        val foundHttp = java.util.concurrent.atomic.AtomicReference<DetectedProxy?>(null)
+        val stopScan = java.util.concurrent.atomic.AtomicBoolean(false)
+        val deadline = System.currentTimeMillis() + maxScanMs
+        val nextPort = java.util.concurrent.atomic.AtomicInteger(1024)
+
+        val workerCount = 64
+        val phase2Exec = java.util.concurrent.Executors.newFixedThreadPool(workerCount)
+        val phase2Latch = java.util.concurrent.CountDownLatch(workerCount)
+
+        for (w in 0 until workerCount) {
+            phase2Exec.execute {
+                try {
+                    while (!stopScan.get() && System.currentTimeMillis() < deadline) {
+                        val port = nextPort.getAndIncrement()
+                        if (port > maxPort) break
+                        if (prioritySet.contains(port)) continue
+
+                        val proto = probeProxyProtocol(ip, port, connectTimeout)
+                        if (proto == "SOCKS5") {
+                            foundSocks.compareAndSet(null, DetectedProxy(port, "SOCKS5"))
+                            stopScan.set(true)
+                            break
+                        } else if (proto == "HTTP") {
+                            foundHttp.compareAndSet(null, DetectedProxy(port, "HTTP"))
+                        }
+                    }
+                } finally {
+                    phase2Latch.countDown()
+                }
+            }
+        }
+
+        try {
+            phase2Latch.await(maxScanMs + 300, java.util.concurrent.TimeUnit.MILLISECONDS)
+        } catch (_: InterruptedException) {}
+        stopScan.set(true)
+        phase2Exec.shutdownNow()
+
+        val result = foundSocks.get() ?: foundHttp.get()
+        if (result != null) {
+            Log.i(TAG, "Phase 2 dynamically discovered ${result.protocol} proxy at $ip:${result.port}")
+        }
+        return result
+    }
+
+    private fun isFastRejectNetwork(ip: String): Boolean {
+        val testPorts = intArrayOf(65431, 65432)
+        for (p in testPorts) {
+            val start = System.currentTimeMillis()
+            var s: Socket? = null
             try {
-                socket = Socket()
-                socket.connect(InetSocketAddress(ip, port), 800)
-                Log.i(TAG, "detectActiveProxyPort: Found reachable proxy on $ip:$port")
-                return port
+                s = Socket()
+                try { protect(s) } catch (_: Exception) {}
+                s.connect(InetSocketAddress(ip, p), 180)
+                return true
+            } catch (e: java.net.ConnectException) {
+                if (System.currentTimeMillis() - start < 90) return true
             } catch (_: Exception) {
             } finally {
-                try { socket?.close() } catch (_: Exception) {}
+                try { s?.close() } catch (_: Exception) {}
             }
+        }
+        return false
+    }
+
+    private fun probeProxyProtocol(ip: String, port: Int, connectTimeoutMs: Int): String? {
+        // 1. Test SOCKS5 (No-Auth greeting: 0x05 0x01 0x00 -> expects 0x05 0x00)
+        var sock: Socket? = null
+        var tcpOpen = false
+        try {
+            sock = Socket()
+            try { protect(sock) } catch (_: Exception) {}
+            sock.connect(InetSocketAddress(ip, port), connectTimeoutMs)
+            tcpOpen = true
+            sock.soTimeout = 450
+            val out = sock.getOutputStream()
+            out.write(byteArrayOf(0x05, 0x01, 0x00))
+            out.flush()
+            val inp = sock.getInputStream()
+            val buf = ByteArray(2)
+            val n = inp.read(buf)
+            if (n >= 2 && buf[0] == 0x05.toByte() && buf[1] == 0x00.toByte()) {
+                return "SOCKS5"
+            }
+        } catch (_: Exception) {
+            if (!tcpOpen) return null
+        } finally {
+            try { sock?.close() } catch (_: Exception) {}
+        }
+
+        if (!tcpOpen) return null
+
+        // 2. TCP port is open but not SOCKS5 -> test HTTP CONNECT proxy
+        var httpSock: Socket? = null
+        try {
+            httpSock = Socket()
+            try { protect(httpSock) } catch (_: Exception) {}
+            httpSock.connect(InetSocketAddress(ip, port), connectTimeoutMs)
+            httpSock.soTimeout = 1300
+            val out = httpSock.getOutputStream()
+            out.write("CONNECT 1.1.1.1:443 HTTP/1.1\r\nHost: 1.1.1.1:443\r\n\r\n".toByteArray(Charsets.US_ASCII))
+            out.flush()
+            val reader = java.io.BufferedReader(java.io.InputStreamReader(httpSock.getInputStream()))
+            val statusLine = reader.readLine() ?: return null
+            if (statusLine.startsWith("HTTP/1.", ignoreCase = true) &&
+                (statusLine.contains(" 200 ") ||
+                 statusLine.contains(" 502 ") ||
+                 statusLine.contains(" 503 ") ||
+                 statusLine.contains("connection established", ignoreCase = true))
+            ) {
+                return "HTTP"
+            }
+        } catch (_: Exception) {
+        } finally {
+            try { httpSock?.close() } catch (_: Exception) {}
         }
         return null
     }
 
-    private fun checkSocksReachable(ip: String, port: Int = detectedPort): Boolean {
+    private fun checkProxyReachable(ip: String, port: Int = detectedPort): Boolean {
+        if (port <= 0) return false
         var socket: Socket? = null
         return try {
             socket = Socket()
+            try { protect(socket) } catch (_: Exception) {}
             socket.connect(InetSocketAddress(ip, port), 2000)
             true
         } catch (e: Exception) {
@@ -823,6 +1042,7 @@ class BridgeVpnService : VpnService() {
                 putExtra("startTimestamp", startTimestamp)
                 putExtra("lastIpAddress", lastIpAddress)
                 putExtra("detectedPort", detectedPort)
+                putExtra("detectedProtocol", detectedProtocol)
                 error?.let { putExtra("error", it) }
             }
             sendBroadcast(intent)

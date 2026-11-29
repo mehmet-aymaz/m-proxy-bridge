@@ -138,9 +138,25 @@ class MProxyBridgeWidgetProvider : AppWidgetProvider() {
                 "192.168.49.1"
             }
 
+            val prefs = context.getSharedPreferences("mproxy_bridge_prefs", Context.MODE_PRIVATE)
+            val targetGateway = if (prefs.getBoolean("manual_mode", false)) {
+                prefs.getString("manual_ip", "")?.trim()?.takeIf { it.isNotEmpty() } ?: gatewayIp
+            } else {
+                gatewayIp
+            }
+            val targetPort = when {
+                BridgeVpnService.detectedPort > 0 -> BridgeVpnService.detectedPort
+                prefs.getBoolean("manual_mode", false) && prefs.getInt("manual_port", 0) > 0 -> prefs.getInt("manual_port", 0)
+                prefs.getInt("last_detected_port", 0) > 0 -> prefs.getInt("last_detected_port", 0)
+                else -> return null
+            }
+            val targetProto = BridgeVpnService.detectedProtocol.ifEmpty {
+                prefs.getString("last_detected_protocol", "SOCKS5") ?: "SOCKS5"
+            }
+            val proxyType = if (targetProto == "HTTP") java.net.Proxy.Type.HTTP else java.net.Proxy.Type.SOCKS
             val proxy = java.net.Proxy(
-                java.net.Proxy.Type.SOCKS,
-                InetSocketAddress(gatewayIp, 10808)
+                proxyType,
+                InetSocketAddress(targetGateway, targetPort)
             )
 
             val providers = listOf("https://api.ipify.org", "https://icanhazip.com")

@@ -94,6 +94,7 @@ class MainActivity : AppCompatActivity() {
     private var vpnStartTimestamp = 0L
     private var vpnLastIpAddress: String? = null
     private var vpnDetectedPort = BridgeVpnService.detectedPort
+    private var vpnDetectedProtocol = BridgeVpnService.detectedProtocol
     private var pendingInstallApkFile: File? = null
 
     private val pingHandler = Handler(Looper.getMainLooper())
@@ -102,18 +103,20 @@ class MainActivity : AppCompatActivity() {
             val state = vpnState
             if (state == BridgeVpnService.STATE_CONNECTED || state == BridgeVpnService.STATE_CONNECTING) {
                 Thread({
-                    val gatewayIp = getGatewayIp()
+                    val gatewayIp = getTargetGatewayIp()
                     val targetPort = if (vpnDetectedPort > 0) vpnDetectedPort else BridgeVpnService.detectedPort
                     val startTime = System.currentTimeMillis()
-                    val socket = java.net.Socket()
                     var success = false
-                    try {
-                        socket.connect(java.net.InetSocketAddress(gatewayIp, targetPort), 2000)
-                        success = true
-                    } catch (e: Exception) {
-                        Log.e(TAG, "Ping connect failed: ${e.message}")
-                    } finally {
-                        try { socket.close() } catch (_: Exception) {}
+                    if (targetPort > 0) {
+                        val socket = java.net.Socket()
+                        try {
+                            socket.connect(java.net.InetSocketAddress(gatewayIp, targetPort), 2000)
+                            success = true
+                        } catch (e: Exception) {
+                            Log.e(TAG, "Ping connect failed: ${e.message}")
+                        } finally {
+                            try { socket.close() } catch (_: Exception) {}
+                        }
                     }
                     val latency = System.currentTimeMillis() - startTime
                     mainHandler.post {
@@ -151,6 +154,10 @@ class MainActivity : AppCompatActivity() {
                 val portExtra = intent.getIntExtra("detectedPort", BridgeVpnService.detectedPort)
                 if (portExtra > 0) {
                     vpnDetectedPort = portExtra
+                }
+                val protoExtra = intent.getStringExtra("detectedProtocol")
+                if (!protoExtra.isNullOrEmpty()) {
+                    vpnDetectedProtocol = protoExtra
                 }
                 updateUi(state, error)
             }
@@ -224,7 +231,7 @@ class MainActivity : AppCompatActivity() {
 
         // Proxy card click -> copy ONLY IP (exclude port)
         cardProxyContainer.setOnClickListener {
-            val gatewayIp = getGatewayIp()
+            val gatewayIp = getTargetGatewayIp()
             if (gatewayIp.isNotEmpty() && gatewayIp != "0.0.0.0") {
                 val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
                 val clip = ClipData.newPlainText("Proxy IP", gatewayIp)
@@ -238,12 +245,18 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
+        // Long click on proxy card -> Clash Verge style Auto / Manual override dialog
+        cardProxyContainer.setOnLongClickListener {
+            showProxyConfigDialog()
+            true
+        }
+
         // App version
         try {
             val pInfo = packageManager.getPackageInfo(packageName, 0)
             cardVersionValue.text = "v" + pInfo.versionName
         } catch (e: Exception) {
-            cardVersionValue.text = "v1.1.5"
+            cardVersionValue.text = "v1.1.6"
         }
 
         val cardVersionContainer = findViewById<View>(R.id.card_version_container)
@@ -586,10 +599,11 @@ class MainActivity : AppCompatActivity() {
                 // IP Address value turns cyan when connected
                 cardIpValue.setTextColor(getColor(R.color.primary))
 
-                // Proxy Address value (gateway:port) turns cyan when connected
+                // Proxy Address value (gateway:port · protocol) turns cyan when connected
                 val activePort = if (vpnDetectedPort > 0) vpnDetectedPort else BridgeVpnService.detectedPort
-                val connectedGateway = getGatewayIp()
-                cardProxyValue.text = "$connectedGateway:$activePort"
+                val activeProto = if (vpnDetectedProtocol.isNotEmpty()) vpnDetectedProtocol else BridgeVpnService.detectedProtocol
+                val connectedGateway = getTargetGatewayIp()
+                cardProxyValue.text = if (activePort > 0) "$connectedGateway:$activePort · $activeProto" else "$connectedGateway"
                 cardProxyValue.setTextColor(getColor(R.color.primary))
 
                 errorText.visibility = View.GONE
@@ -640,10 +654,11 @@ class MainActivity : AppCompatActivity() {
                 cardIpValue.text = "–"
                 cardIpValue.setTextColor(android.graphics.Color.parseColor("#60FFFFFF"))
 
-                // Proxy Address shows detected gateway:port
+                // Proxy Address shows detected gateway:port or scanning label
                 val activePort = if (vpnDetectedPort > 0) vpnDetectedPort else BridgeVpnService.detectedPort
-                val connectingGateway = getGatewayIp()
-                cardProxyValue.text = "$connectingGateway:$activePort"
+                val connectingGateway = getTargetGatewayIp()
+                val scanningText = if (currentLang == "TR") "Taranıyor" else "Scanning"
+                cardProxyValue.text = if (activePort > 0) "$connectingGateway:$activePort" else "$connectingGateway · $scanningText"
                 cardProxyValue.setTextColor(android.graphics.Color.parseColor("#A600E5FF"))
 
                 errorText.visibility = View.GONE
@@ -686,10 +701,19 @@ class MainActivity : AppCompatActivity() {
                 cardIpValue.text = "–"
                 cardIpValue.setTextColor(android.graphics.Color.parseColor("#60FFFFFF"))
 
-                // Proxy Address shows detected gateway:port (dimmed when disconnected)
-                val activePort = if (vpnDetectedPort > 0) vpnDetectedPort else BridgeVpnService.detectedPort
-                val disconnectedGateway = getGatewayIp()
-                cardProxyValue.text = "$disconnectedGateway:$activePort"
+                // Proxy Address shows manual/last/auto gateway (dimmed when disconnected)
+                val prefs = getSharedPreferences("mproxy_bridge_prefs", Context.MODE_PRIVATE)
+                val disconnectedGateway = getTargetGatewayIp()
+                if (prefs.getBoolean("manual_mode", false)) {
+                    val mPort = prefs.getInt("manual_port", 0)
+                    val mProto = prefs.getString("manual_protocol", "AUTO") ?: "AUTO"
+                    cardProxyValue.text = if (mPort > 0) "$disconnectedGateway:$mPort · $mProto" else disconnectedGateway
+                } else {
+                    val lastPort = prefs.getInt("last_detected_port", 0)
+                    val activePort = if (vpnDetectedPort > 0) vpnDetectedPort else lastPort
+                    val autoLabel = if (currentLang == "TR") "Oto" else "Auto"
+                    cardProxyValue.text = if (activePort > 0) "$autoLabel · $disconnectedGateway:$activePort" else "$autoLabel · $disconnectedGateway"
+                }
                 cardProxyValue.setTextColor(android.graphics.Color.parseColor("#60FFFFFF"))
 
                 uptimeText.text = "00:00:00"
@@ -867,6 +891,121 @@ class MainActivity : AppCompatActivity() {
         return "192.168.49.1"
     }
 
+    private fun getTargetGatewayIp(): String {
+        val prefs = getSharedPreferences("mproxy_bridge_prefs", Context.MODE_PRIVATE)
+        if (prefs.getBoolean("manual_mode", false)) {
+            val manualIp = prefs.getString("manual_ip", "")?.trim() ?: ""
+            if (manualIp.isNotEmpty()) return manualIp
+        }
+        return getGatewayIp()
+    }
+
+    private fun showProxyConfigDialog() {
+        val prefs = getSharedPreferences("mproxy_bridge_prefs", Context.MODE_PRIVATE)
+        val isTr = currentLang == "TR"
+        val isManual = prefs.getBoolean("manual_mode", false)
+        val currentGateway = getGatewayIp()
+        val savedIp = prefs.getString("manual_ip", "") ?: ""
+        val savedPort = prefs.getInt("manual_port", 0)
+        val savedProto = prefs.getString("manual_protocol", "AUTO") ?: "AUTO"
+
+        val layout = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(56, 36, 56, 16)
+        }
+
+        val infoTv = TextView(this).apply {
+            text = if (isTr) {
+                "Varsayılan olarak ağdaki herhangi bir açık SOCKS5 / HTTP proxy portu dinamik olarak bulunur. İsterseniz manuel değer sabitleyebilirsiniz."
+            } else {
+                "By default, any open SOCKS5 / HTTP proxy port on the network is discovered dynamically. You can also pin a manual target."
+            }
+            textSize = 13f
+            setPadding(0, 0, 0, 20)
+        }
+        layout.addView(infoTv)
+
+        val ipInput = android.widget.EditText(this).apply {
+            hint = if (isTr) "Sunucu IP (Boş = Otomatik: $currentGateway)" else "Server IP (Empty = Auto: $currentGateway)"
+            setText(if (isManual && savedIp.isNotEmpty()) savedIp else "")
+            setSingleLine(true)
+        }
+        layout.addView(ipInput)
+
+        val portInput = android.widget.EditText(this).apply {
+            hint = if (isTr) "Port (örn: 8000, 10808)" else "Port (e.g. 8000, 10808)"
+            inputType = android.text.InputType.TYPE_CLASS_NUMBER
+            setText(if (isManual && savedPort > 0) savedPort.toString() else "")
+            setSingleLine(true)
+        }
+        layout.addView(portInput)
+
+        val protoGroup = android.widget.RadioGroup(this).apply {
+            orientation = android.widget.RadioGroup.HORIZONTAL
+            setPadding(0, 16, 0, 0)
+        }
+        val rbAuto = android.widget.RadioButton(this).apply { text = "AUTO"; id = View.generateViewId() }
+        val rbSocks = android.widget.RadioButton(this).apply { text = "SOCKS5"; id = View.generateViewId() }
+        val rbHttp = android.widget.RadioButton(this).apply { text = "HTTP"; id = View.generateViewId() }
+        protoGroup.addView(rbAuto)
+        protoGroup.addView(rbSocks)
+        protoGroup.addView(rbHttp)
+        when (savedProto) {
+            "SOCKS5" -> protoGroup.check(rbSocks.id)
+            "HTTP" -> protoGroup.check(rbHttp.id)
+            else -> protoGroup.check(rbAuto.id)
+        }
+        layout.addView(protoGroup)
+
+        AlertDialog.Builder(this)
+            .setTitle(if (isTr) "Dinamik Proxy Ayarları" else "Dynamic Proxy Settings")
+            .setView(layout)
+            .setPositiveButton(if (isTr) "Kaydet (Manuel)" else "Save (Manual)") { _, _ ->
+                val portStr = portInput.text.toString().trim()
+                val portVal = portStr.toIntOrNull() ?: 0
+                if (portVal !in 1..65535) {
+                    Toast.makeText(
+                        this,
+                        if (isTr) "Geçerli bir port girin (1-65535) veya Otomatik seçin." else "Enter a valid port (1-65535) or select Auto.",
+                        Toast.LENGTH_SHORT
+                    ).show()
+                    return@setPositiveButton
+                }
+                val ipVal = ipInput.text.toString().trim()
+                val protoVal = when (protoGroup.checkedRadioButtonId) {
+                    rbSocks.id -> "SOCKS5"
+                    rbHttp.id -> "HTTP"
+                    else -> "AUTO"
+                }
+                prefs.edit()
+                    .putBoolean("manual_mode", true)
+                    .putString("manual_ip", ipVal)
+                    .putInt("manual_port", portVal)
+                    .putString("manual_protocol", protoVal)
+                    .apply()
+                vpnDetectedPort = portVal
+                updateUi(vpnState, null)
+            }
+            .setNeutralButton(if (isTr) "Otomatik (Dinamik)" else "Auto (Dynamic)") { _, _ ->
+                prefs.edit()
+                    .putBoolean("manual_mode", false)
+                    .remove("manual_ip")
+                    .remove("manual_port")
+                    .remove("manual_protocol")
+                    .apply()
+                vpnDetectedPort = 0
+                BridgeVpnService.detectedPort = 0
+                updateUi(vpnState, null)
+                Toast.makeText(
+                    this,
+                    if (isTr) "Tam dinamik port keşfi aktif edildi." else "Full dynamic port discovery enabled.",
+                    Toast.LENGTH_SHORT
+                ).show()
+            }
+            .setNegativeButton(if (isTr) "İptal" else "Cancel", null)
+            .show()
+    }
+
 
     private fun fetchWanIp() {
         Thread {
@@ -874,19 +1013,23 @@ class MainActivity : AppCompatActivity() {
             var ipAddress = "---.---.---.---"
             var conn: HttpURLConnection? = null
             try {
-                val gatewayIp = getGatewayIp()
+                val gatewayIp = getTargetGatewayIp()
                 val targetPort = if (vpnDetectedPort > 0) vpnDetectedPort else BridgeVpnService.detectedPort
-                val proxy = java.net.Proxy(
-                    java.net.Proxy.Type.SOCKS,
-                    java.net.InetSocketAddress(gatewayIp, targetPort)
-                )
-                val url = URL("https://api.ipify.org")
-                conn = url.openConnection(proxy) as HttpURLConnection
-                conn.connectTimeout = 4000
-                conn.readTimeout    = 4000
-                conn.connect()
-                if (conn.responseCode == 200) {
-                    ipAddress = String(conn.inputStream.readBytes()).trim()
+                if (targetPort > 0) {
+                    val targetProto = if (vpnDetectedProtocol.isNotEmpty()) vpnDetectedProtocol else BridgeVpnService.detectedProtocol
+                    val proxyType = if (targetProto == "HTTP") java.net.Proxy.Type.HTTP else java.net.Proxy.Type.SOCKS
+                    val proxy = java.net.Proxy(
+                        proxyType,
+                        java.net.InetSocketAddress(gatewayIp, targetPort)
+                    )
+                    val url = URL("https://api.ipify.org")
+                    conn = url.openConnection(proxy) as HttpURLConnection
+                    conn.connectTimeout = 4000
+                    conn.readTimeout    = 4000
+                    conn.connect()
+                    if (conn.responseCode == 200) {
+                        ipAddress = String(conn.inputStream.readBytes()).trim()
+                    }
                 }
             } catch (e: Exception) {
                 Log.e(TAG, "Error fetching WAN IP: ${e.message}")
