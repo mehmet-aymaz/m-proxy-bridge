@@ -34,93 +34,72 @@
         android:layout_height="match_parent"
         android:fitsSystemWindows="true">
 
-        <!-- Top Header Capsule Card -->
-        <RelativeLayout
+        <!-- Top Header: M-PROXY + Logo with centered BRIDGE badge directly underneath -->
+        <LinearLayout
             android:id="@+id/header_layout"
             android:layout_width="match_parent"
-            android:layout_height="56dp"
+            android:layout_height="wrap_content"
             android:layout_alignParentTop="true"
-            android:layout_marginLeft="20dp"
-            android:layout_marginRight="20dp"
-            android:layout_marginTop="20dp"
-            android:background="@drawable/header_capsule_bg"
-            android:paddingLeft="12dp"
-            android:paddingRight="16dp">
+            android:layout_marginTop="14dp"
+            android:layout_marginBottom="8dp"
+            android:gravity="center_horizontal"
+            android:orientation="vertical">
 
-            <!-- Left: Language Option -->
-            <FrameLayout
-                android:id="@+id/lang_selector"
-                android:layout_width="@dimen/lang_selector_size"
-                android:layout_height="@dimen/lang_selector_size"
-                android:layout_alignParentStart="true"
-                android:layout_centerVertical="true"
-                android:clickable="true"
-                android:focusable="true"
-                android:background="@drawable/lang_bg"
-                android:clipToOutline="true"
-                android:padding="6dp"
-                android:foreground="?attr/selectableItemBackground">
-
-                <ImageView
-                    android:id="@+id/lang_flag_icon"
-                    android:layout_width="match_parent"
-                    android:layout_height="match_parent"
-                    android:src="@drawable/ic_flag_tr" />
-
-            </FrameLayout>
-
-            <!-- Center: App Name & Subtitle -->
             <LinearLayout
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_centerInParent="true"
-                android:orientation="vertical"
-                android:gravity="center">
+                android:gravity="center_horizontal"
+                android:orientation="vertical">
+
+                <LinearLayout
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal">
+
+                    <ImageView
+                        android:layout_width="40dp"
+                        android:layout_height="40dp"
+                        android:layout_marginEnd="8dp"
+                        android:src="@mipmap/m_proxy_bridge_icon" />
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="M-PROXY"
+                        android:textColor="@color/text_primary"
+                        android:textSize="20sp"
+                        android:textStyle="bold"
+                        android:fontFamily="sans-serif-black"
+                        android:letterSpacing="0.22"
+                        android:shadowColor="#66FFFFFF"
+                        android:shadowDx="0"
+                        android:shadowDy="0"
+                        android:shadowRadius="10" />
+
+                </LinearLayout>
 
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="M-PROXY"
-                    android:textColor="@color/text_primary"
-                    android:textSize="18sp"
-                    android:textStyle="bold"
-                    android:letterSpacing="0.1" />
-
-                <TextView
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
+                    android:layout_gravity="center_horizontal"
+                    android:layout_marginTop="3dp"
+                    android:background="@drawable/bridge_badge_bg"
+                    android:paddingLeft="10dp"
+                    android:paddingRight="10dp"
+                    android:paddingTop="2dp"
+                    android:paddingBottom="2dp"
                     android:text="BRIDGE"
                     android:textColor="@color/primary"
                     android:textSize="9sp"
                     android:textStyle="bold"
-                    android:letterSpacing="0.2" />
+                    android:letterSpacing="0.22" />
 
             </LinearLayout>
 
-            <!-- Right: Status Dot -->
-            <FrameLayout
-                android:layout_width="8dp"
-                android:layout_height="8dp"
-                android:layout_alignParentEnd="true"
-                android:layout_centerVertical="true">
+        </LinearLayout>
 
-                <View
-                    android:layout_width="match_parent"
-                    android:layout_height="match_parent"
-                    android:background="@drawable/dot_status_passive" />
-
-                <View
-                    android:id="@+id/header_status_dot"
-                    android:layout_width="match_parent"
-                    android:layout_height="match_parent"
-                    android:background="@drawable/dot_status_active"
-                    android:alpha="0" />
-
-            </FrameLayout>
-
-        </RelativeLayout>
-
-        <!-- Main content: vertically centered between header and bottom section -->
+        <!-- Main content: top-aligned uptime, centered orb, bottom cards -->
         <LinearLayout
             android:id="@+id/main_content"
             android:layout_width="match_parent"
@@ -128,21 +107,27 @@
             android:layout_below="@id/header_layout"
             android:layout_above="@id/bottom_section"
             android:orientation="vertical"
-            android:gravity="center_vertical"
+            android:gravity="top"
+            android:clipChildren="false"
+            android:clipToPadding="false"
             android:paddingLeft="20dp"
             android:paddingRight="20dp">
 
-            <!-- Uptime Card (Large rounded rectangle) -->
+            <!-- Uptime Card (Compact, centered, close to header) -->
             <LinearLayout
                 android:id="@+id/uptime_layout"
-                android:layout_width="match_parent"
+                android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
+                android:layout_gravity="center_horizontal"
+                android:minWidth="196dp"
                 android:orientation="vertical"
                 android:gravity="center"
                 android:background="@drawable/uptime_card_bg"
-                android:paddingTop="20dp"
-                android:paddingBottom="20dp"
-                android:layout_marginTop="8dp"
+                android:paddingTop="8dp"
+                android:paddingBottom="8dp"
+                android:paddingLeft="22dp"
+                android:paddingRight="22dp"
+                android:layout_marginTop="4dp"
                 android:layout_marginBottom="8dp">
 
                 <TextView
@@ -151,97 +136,152 @@
                     android:layout_height="wrap_content"
                     android:text="AKTİF ÇALIŞMA SÜRESİ"
                     android:textColor="@color/text_secondary"
-                    android:textSize="10sp"
+                    android:textSize="9sp"
                     android:textStyle="bold"
-                    android:letterSpacing="0.05" />
+                    android:letterSpacing="0.06" />
 
                 <TextView
                     android:id="@+id/uptime_text"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="4dp"
+                    android:layout_marginTop="2dp"
                     android:text="00:00:00"
                     android:textColor="@color/text_primary"
-                    android:textSize="36sp"
+                    android:textSize="22sp"
                     android:textStyle="bold"
-                    android:fontFamily="sans-serif-thin" />
-
-                <!-- Real Ping Display -->
-                <TextView
-                    android:id="@+id/ping_text"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="6dp"
-                    android:background="@drawable/ping_capsule_bg"
-                    android:paddingLeft="12dp"
-                    android:paddingRight="12dp"
-                    android:paddingTop="3dp"
-                    android:paddingBottom="3dp"
-                    android:text="⚡ 0 ms"
-                    android:textColor="@color/accent_green"
-                    android:textSize="11sp"
-                    android:textStyle="bold"
-                    android:gravity="center"
-                    android:visibility="gone" />
+                    android:fontFamily="sans-serif-medium" />
 
             </LinearLayout>
 
-            <!-- Concentric Logo Rings Panel -->
-            <FrameLayout
-                android:id="@+id/logo_ring_container"
-                android:layout_width="220dp"
-                android:layout_height="220dp"
+            <!-- Tunneling Status Banner (Single-line, compact) -->
+            <LinearLayout
+                android:id="@+id/bottom_info_layout"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
                 android:layout_gravity="center_horizontal"
-                android:layout_marginTop="16dp"
-                android:layout_marginBottom="16dp"
-                android:clickable="true"
-                android:focusable="true">
+                android:layout_marginBottom="4dp"
+                android:background="@drawable/card_bg"
+                android:paddingLeft="14dp"
+                android:paddingRight="14dp"
+                android:paddingTop="7dp"
+                android:paddingBottom="7dp"
+                android:orientation="horizontal"
+                android:gravity="center">
 
-                <!-- Ring 3 (Outer) -->
+                <FrameLayout
+                    android:layout_width="8dp"
+                    android:layout_height="8dp"
+                    android:layout_marginEnd="7dp"
+                    android:layout_gravity="center_vertical">
+
+                    <View
+                        android:layout_width="match_parent"
+                        android:layout_height="match_parent"
+                        android:background="@drawable/dot_status_passive" />
+
+                    <View
+                        android:id="@+id/bottom_status_dot"
+                        android:layout_width="match_parent"
+                        android:layout_height="match_parent"
+                        android:background="@drawable/dot_status_active"
+                        android:alpha="0" />
+
+                </FrameLayout>
+
+                <TextView
+                    android:id="@+id/bottom_info_text"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:singleLine="true"
+                    android:maxLines="1"
+                    android:ellipsize="end"
+                    android:textColor="@color/text_light_gray"
+                    android:textSize="11sp"
+                    android:textStyle="bold" />
+
+            </LinearLayout>
+
+            <!-- Centered Orb Wrapper -->
+            <FrameLayout
+                android:layout_width="match_parent"
+                android:layout_height="0dp"
+                android:layout_weight="1"
+                android:clipChildren="false"
+                android:clipToPadding="false">
+
+                <!-- Concentric Logo Rings Panel (M-Proxy VPN style with orbiting dot) -->
+                <FrameLayout
+                    android:id="@+id/logo_ring_container"
+                    android:layout_width="240dp"
+                    android:layout_height="240dp"
+                    android:layout_gravity="center"
+                    android:clipChildren="false"
+                    android:clipToPadding="false"
+                    android:clickable="true"
+                    android:focusable="true">
+
+                <!-- Outer static ring (224dp) -->
                 <View
                     android:id="@+id/logo_ring_3"
-                    android:layout_width="198dp"
-                    android:layout_height="198dp"
+                    android:layout_width="224dp"
+                    android:layout_height="224dp"
                     android:layout_gravity="center"
-                    android:background="@drawable/circle_concentric_ring" />
+                    android:background="@drawable/ring_outer_inactive" />
 
-                <!-- Ring 2 (Middle) -->
-                <View
+                <!-- Rotating orbit ring + glowing dot (188dp) -->
+                <FrameLayout
                     android:id="@+id/logo_ring_2"
-                    android:layout_width="172dp"
-                    android:layout_height="172dp"
+                    android:layout_width="192dp"
+                    android:layout_height="192dp"
                     android:layout_gravity="center"
-                    android:background="@drawable/circle_concentric_ring" />
+                    android:clipChildren="false"
+                    android:clipToPadding="false">
 
-                <!-- Ring 1 (Inner) -->
+                    <View
+                        android:id="@+id/orbit_ring_view"
+                        android:layout_width="match_parent"
+                        android:layout_height="match_parent"
+                        android:layout_margin="7dp"
+                        android:background="@drawable/ring_orbit_inactive" />
+
+                    <View
+                        android:id="@+id/orbit_dot"
+                        android:layout_width="16dp"
+                        android:layout_height="16dp"
+                        android:layout_gravity="top|center_horizontal"
+                        android:background="@drawable/orbit_dot_inactive" />
+
+                </FrameLayout>
+
+                <!-- Inner glow (210dp so radial fades cleanly before edge) -->
                 <View
                     android:id="@+id/logo_ring"
-                    android:layout_width="146dp"
-                    android:layout_height="146dp"
+                    android:layout_width="210dp"
+                    android:layout_height="210dp"
                     android:layout_gravity="center"
-                    android:background="@drawable/circle_concentric_ring" />
+                    android:background="@drawable/orb_glow_inactive" />
 
-                <!-- Center Inner Circle and Icon (Orb) -->
+                <!-- Center Inner Circle and Icon (Orb 144dp) -->
                 <LinearLayout
                     android:id="@+id/logo_inner_circle"
-                    android:layout_width="118dp"
-                    android:layout_height="118dp"
+                    android:layout_width="144dp"
+                    android:layout_height="144dp"
                     android:layout_gravity="center"
                     android:orientation="vertical"
                     android:gravity="center"
                     android:background="@drawable/orb_disconnected"
-                    android:padding="8dp">
+                    android:padding="10dp">
 
                     <ImageView
                         android:id="@+id/center_icon"
-                        android:layout_width="28dp"
-                        android:layout_height="28dp"
+                        android:layout_width="36dp"
+                        android:layout_height="36dp"
                         android:src="@drawable/ic_rocket" />
 
                     <ProgressBar
                         android:id="@+id/center_spinner"
-                        android:layout_width="28dp"
-                        android:layout_height="28dp"
+                        android:layout_width="34dp"
+                        android:layout_height="34dp"
                         android:indeterminate="true"
                         android:indeterminateTint="@color/primary"
                         android:visibility="gone" />
@@ -252,28 +292,70 @@
                         android:layout_height="wrap_content"
                         android:text="PASİF"
                         android:textColor="@color/text_secondary"
-                        android:textSize="8sp"
+                        android:textSize="9sp"
                         android:textStyle="bold"
                         android:letterSpacing="0.25"
-                        android:layout_marginTop="5dp" />
+                        android:layout_marginTop="6dp" />
 
                 </LinearLayout>
 
+                </FrameLayout>
+
             </FrameLayout>
 
-            <!-- Connect Button -->
-            <androidx.appcompat.widget.AppCompatButton
-                android:id="@+id/btn_connect"
+            <!-- Battery Optimization Warning (moved above IP & Version cards) -->
+            <LinearLayout
+                android:id="@+id/btn_background_optimization"
                 android:layout_width="match_parent"
-                android:layout_height="52dp"
-                android:layout_marginTop="12dp"
-                android:layout_marginBottom="16dp"
-                android:background="@drawable/btn_rect_inactive"
-                android:text="BAĞLANTIYI BAŞLAT"
-                android:textColor="@color/text_primary"
-                android:textSize="14sp"
-                android:textStyle="bold"
-                android:letterSpacing="0.05" />
+                android:layout_height="wrap_content"
+                android:layout_margin="@dimen/card_margin"
+                android:layout_marginBottom="4dp"
+                android:orientation="horizontal"
+                android:gravity="center_vertical"
+                android:padding="@dimen/card_padding"
+                android:background="@drawable/card_bg">
+
+                <LinearLayout
+                    android:id="@+id/battery_opt_click_area"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:orientation="horizontal"
+                    android:gravity="center_vertical"
+                    android:clickable="true"
+                    android:focusable="true"
+                    android:foreground="?attr/selectableItemBackground">
+
+                    <ImageView
+                        android:layout_width="@dimen/card_icon_size"
+                        android:layout_height="@dimen/card_icon_size"
+                        android:src="@drawable/ic_background_opt"
+                        android:layout_marginEnd="@dimen/card_icon_margin_end"/>
+
+                    <TextView
+                        android:id="@+id/battery_opt_label"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="Arka plan kısıtlamalarını devre dışı bırak"
+                        android:textColor="@color/text_primary"
+                        android:textSize="@dimen/card_label_size"
+                        android:textStyle="bold" />
+
+                </LinearLayout>
+
+                <ImageView
+                    android:id="@+id/btn_close_battery_opt"
+                    android:layout_width="20dp"
+                    android:layout_height="20dp"
+                    android:padding="3dp"
+                    android:src="@drawable/ic_close"
+                    android:tint="#80FFFFFF"
+                    android:clickable="true"
+                    android:focusable="true"
+                    android:foreground="?attr/selectableItemBackgroundBorderless"
+                    android:layout_marginStart="8dp" />
+
+            </LinearLayout>
 
             <!-- Cards Row: IP ADRESİ + VERSİYON only -->
             <LinearLayout
@@ -369,7 +451,7 @@
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:layout_marginTop="2dp"
-                            android:text="v1.1.1"
+                            android:text="v1.2"
                             android:textColor="@color/accent_blue"
                             android:textSize="@dimen/card_value_size"
                             android:textStyle="bold"
@@ -468,100 +550,6 @@
                 android:textSize="12sp"
                 android:textStyle="bold"
                 android:visibility="gone" />
-
-            <!-- Battery Optimization Warning -->
-            <LinearLayout
-                android:id="@+id/btn_background_optimization"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginBottom="4dp"
-                android:orientation="horizontal"
-                android:gravity="center_vertical"
-                android:padding="@dimen/card_padding"
-                android:background="@drawable/card_bg">
-
-                <LinearLayout
-                    android:id="@+id/battery_opt_click_area"
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_weight="1"
-                    android:orientation="horizontal"
-                    android:gravity="center_vertical"
-                    android:clickable="true"
-                    android:focusable="true"
-                    android:foreground="?attr/selectableItemBackground">
-
-                    <ImageView
-                        android:layout_width="@dimen/card_icon_size"
-                        android:layout_height="@dimen/card_icon_size"
-                        android:src="@drawable/ic_background_opt"
-                        android:layout_marginEnd="@dimen/card_icon_margin_end"/>
-
-                    <TextView
-                        android:id="@+id/battery_opt_label"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:text="Arka plan kısıtlamalarını devre dışı bırak"
-                        android:textColor="@color/text_primary"
-                        android:textSize="@dimen/card_label_size"
-                        android:textStyle="bold" />
-
-                </LinearLayout>
-
-                <ImageView
-                    android:id="@+id/btn_close_battery_opt"
-                    android:layout_width="20dp"
-                    android:layout_height="20dp"
-                    android:padding="3dp"
-                    android:src="@drawable/ic_close"
-                    android:tint="#80FFFFFF"
-                    android:clickable="true"
-                    android:focusable="true"
-                    android:foreground="?attr/selectableItemBackgroundBorderless"
-                    android:layout_marginStart="8dp" />
-
-            </LinearLayout>
-
-            <!-- Status Banner -->
-            <LinearLayout
-                android:id="@+id/bottom_info_layout"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:background="@drawable/card_bg"
-                android:padding="@dimen/card_padding"
-                android:orientation="horizontal"
-                android:gravity="center">
-
-                <!-- Right: Bottom Status Dot Frame -->
-                <FrameLayout
-                    android:layout_width="8dp"
-                    android:layout_height="8dp"
-                    android:layout_marginEnd="6dp"
-                    android:layout_gravity="center_vertical">
-
-                    <View
-                        android:layout_width="match_parent"
-                        android:layout_height="match_parent"
-                        android:background="@drawable/dot_status_passive" />
-
-                    <View
-                        android:id="@+id/bottom_status_dot"
-                        android:layout_width="match_parent"
-                        android:layout_height="match_parent"
-                        android:background="@drawable/dot_status_active"
-                        android:alpha="0" />
-
-                </FrameLayout>
-
-                <TextView
-                    android:id="@+id/bottom_info_text"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:textColor="@color/text_light_gray"
-                    android:textSize="@dimen/card_label_size"
-                    android:textStyle="bold" />
-
-            </LinearLayout>
 
         </LinearLayout>
 

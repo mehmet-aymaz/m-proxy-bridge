@@ -27,6 +27,7 @@ import android.widget.Button
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.view.WindowCompat
 import com.google.android.material.bottomsheet.BottomSheetDialog
@@ -56,13 +57,12 @@ class MainActivity : AppCompatActivity() {
     private lateinit var logoRing: View
     private lateinit var logoRing2: View
     private lateinit var logoRing3: View
+    private lateinit var orbitRingView: View
+    private lateinit var orbitDot: View
     private lateinit var logoInnerCircle: View
     private lateinit var blobActive: View
-    private lateinit var headerStatusDot: View
-    private lateinit var pingText: TextView
     private lateinit var uptimeText: TextView
     private lateinit var errorText: TextView
-    private lateinit var btnConnect: Button
     private lateinit var centerIcon: ImageView
     private lateinit var centerSpinner: android.widget.ProgressBar
     private lateinit var logoStatusText: TextView
@@ -75,7 +75,6 @@ class MainActivity : AppCompatActivity() {
     private lateinit var bottomStatusDot: View
 
     // Translation elements
-    private lateinit var langFlagIcon: ImageView
     private lateinit var uptimeLabel: TextView
     private lateinit var cardIpLabel: TextView
     private lateinit var cardVersionLabel: TextView
@@ -87,6 +86,7 @@ class MainActivity : AppCompatActivity() {
     private var isReceiverRegistered = false
     private var pulseAnimatorSet: AnimatorSet? = null
     private var dotAnimatorSet: AnimatorSet? = null
+    private var orbitAnimator: ObjectAnimator? = null
     private var isFirstLoad = true
 
     private var vpnState = BridgeVpnService.STATE_DISCONNECTED
@@ -97,44 +97,14 @@ class MainActivity : AppCompatActivity() {
     private var vpnDetectedProtocol = BridgeVpnService.detectedProtocol
     private var pendingInstallApkFile: File? = null
 
-    private val pingHandler = Handler(Looper.getMainLooper())
-    private val pingRunnable = object : Runnable {
-        override fun run() {
-            val state = vpnState
-            if (state == BridgeVpnService.STATE_CONNECTED || state == BridgeVpnService.STATE_CONNECTING) {
-                Thread({
-                    val gatewayIp = getTargetGatewayIp()
-                    val targetPort = if (vpnDetectedPort > 0) vpnDetectedPort else BridgeVpnService.detectedPort
-                    val startTime = System.currentTimeMillis()
-                    var success = false
-                    if (targetPort > 0) {
-                        val socket = java.net.Socket()
-                        try {
-                            socket.connect(java.net.InetSocketAddress(gatewayIp, targetPort), 2000)
-                            success = true
-                        } catch (e: Exception) {
-                            Log.e(TAG, "Ping connect failed: ${e.message}")
-                        } finally {
-                            try { socket.close() } catch (_: Exception) {}
-                        }
-                    }
-                    val latency = System.currentTimeMillis() - startTime
-                    mainHandler.post {
-                        val currState = vpnState
-                        if (currState == BridgeVpnService.STATE_CONNECTED || currState == BridgeVpnService.STATE_CONNECTING) {
-                            if (success) {
-                                pingText.text = "⚡ $latency ms"
-                                pingText.visibility = View.VISIBLE
-                            } else {
-                                pingText.text = "⚡ -"
-                                pingText.visibility = View.VISIBLE
-                            }
-                        }
-                    }
-                }, "bridge-ping-thread").start()
-                pingHandler.postDelayed(this, 3000)
-            } else {
-                pingText.visibility = View.GONE
+    private val unknownSourcesLauncher = registerForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && packageManager.canRequestPackageInstalls()) {
+            val pending = getPendingInstallApk()
+            if (pending != null && pending.exists()) {
+                clearPendingInstallApk()
+                installApk(pending)
             }
         }
     }
@@ -205,13 +175,12 @@ class MainActivity : AppCompatActivity() {
         logoRing                = findViewById(R.id.logo_ring)
         logoRing2               = findViewById(R.id.logo_ring_2)
         logoRing3               = findViewById(R.id.logo_ring_3)
+        orbitRingView           = findViewById(R.id.orbit_ring_view)
+        orbitDot                = findViewById(R.id.orbit_dot)
         logoInnerCircle         = findViewById(R.id.logo_inner_circle)
         blobActive              = findViewById(R.id.blob_active)
-        headerStatusDot         = findViewById(R.id.header_status_dot)
-        pingText                = findViewById(R.id.ping_text)
         uptimeText              = findViewById(R.id.uptime_text)
         errorText               = findViewById(R.id.error_text)
-        btnConnect              = findViewById(R.id.btn_connect)
         centerIcon              = findViewById(R.id.center_icon)
         centerSpinner           = findViewById(R.id.center_spinner)
         logoStatusText          = findViewById(R.id.logo_status_text)
@@ -222,7 +191,6 @@ class MainActivity : AppCompatActivity() {
         btnBackgroundOptimization = findViewById(R.id.btn_background_optimization)
         bottomInfoText          = findViewById(R.id.bottom_info_text)
         bottomStatusDot         = findViewById(R.id.bottom_status_dot)
-        langFlagIcon            = findViewById(R.id.lang_flag_icon)
         uptimeLabel             = findViewById(R.id.uptime_label)
         cardIpLabel             = findViewById(R.id.card_ip_label)
         cardVersionLabel        = findViewById(R.id.card_version_label)
@@ -256,7 +224,7 @@ class MainActivity : AppCompatActivity() {
             val pInfo = packageManager.getPackageInfo(packageName, 0)
             cardVersionValue.text = "v" + pInfo.versionName
         } catch (e: Exception) {
-            cardVersionValue.text = "v1.1.6"
+            cardVersionValue.text = "v1.2"
         }
 
         val cardVersionContainer = findViewById<View>(R.id.card_version_container)
@@ -270,18 +238,10 @@ class MainActivity : AppCompatActivity() {
         // Check for updates silently on startup
         checkAppUpdate(silent = true)
 
-        btnConnect.setOnClickListener {
-            val prefs = getSharedPreferences("mproxy_bridge_prefs", Context.MODE_PRIVATE)
-            if (vpnActive) {
-                prefs.edit().putBoolean("should_auto_connect", false).apply()
-                stopBridgeService()
-            } else {
-                prefs.edit().putBoolean("should_auto_connect", true).apply()
-                prepareAndStartVpn()
-            }
-        }
+        // Start subtle idle orbit animation
+        startOrbitAnimation(fast = false)
 
-        // Tapping the rocket circle also toggles connection
+        // Tapping the rocket circle (Orb) toggles connection
         val logoRingContainer = findViewById<android.view.View>(R.id.logo_ring_container)
         logoRingContainer.setOnClickListener {
             val prefs = getSharedPreferences("mproxy_bridge_prefs", Context.MODE_PRIVATE)
@@ -309,15 +269,9 @@ class MainActivity : AppCompatActivity() {
             updateBatteryCard()
         }
 
-        // Language selector → custom BottomSheetDialog
-        val langSelector = findViewById<View>(R.id.lang_selector)
-        langSelector.setOnClickListener {
-            showLanguageSelectorBottomSheet()
-        }
-
-        // Load persisted language
+        // Turkish-only UI
         val prefs = getSharedPreferences("mproxy_bridge_prefs", Context.MODE_PRIVATE)
-        currentLang = prefs.getString("selected_language", "TR") ?: "TR"
+        currentLang = "TR"
         updateLanguageUi()
 
         // First-launch: automatically ask for battery optimization exemption
@@ -374,10 +328,10 @@ class MainActivity : AppCompatActivity() {
         }
 
         // Check if an APK install is pending user granting UNKNOWN_APP_SOURCES permission
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            val pending = pendingInstallApkFile
-            if (pending != null && pending.exists() && packageManager.canRequestPackageInstalls()) {
-                pendingInstallApkFile = null
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && packageManager.canRequestPackageInstalls()) {
+            val pending = getPendingInstallApk()
+            if (pending != null && pending.exists()) {
+                clearPendingInstallApk()
                 installApk(pending)
             }
         }
@@ -508,7 +462,6 @@ class MainActivity : AppCompatActivity() {
 
     private fun updateLanguageUi() {
         if (currentLang == "TR") {
-            langFlagIcon.setImageResource(R.drawable.ic_flag_tr)
             uptimeLabel.text      = "AKTİF ÇALIŞMA SÜRESİ"
             cardIpLabel.text      = "IP ADRESİ"
             cardVersionLabel.text = "VERSİYON"
@@ -517,20 +470,16 @@ class MainActivity : AppCompatActivity() {
 
             when (BridgeVpnService.connectionState) {
                 BridgeVpnService.STATE_CONNECTED -> {
-                    btnConnect.text     = "BAĞLANTIYI KES"
-                    bottomInfoText.text = "Köprü üzerinden internet trafiği güvenli şekilde tünelleniyor."
+                    bottomInfoText.text = "Trafik köprü üzerinden tünelleniyor"
                 }
                 BridgeVpnService.STATE_CONNECTING -> {
-                    btnConnect.text     = "BAĞLANIYOR..."
                     bottomInfoText.text = "Köprü bağlantısı kuruluyor..."
                 }
                 else -> {
-                    btnConnect.text     = "BAĞLANTIYI BAŞLAT"
-                    bottomInfoText.text = "Köprü üzerinden internet trafiği tünellenmiyor."
+                    bottomInfoText.text = "Trafik köprü üzerinden tünellenmiyor"
                 }
             }
         } else {
-            langFlagIcon.setImageResource(R.drawable.ic_flag_uk)
             uptimeLabel.text      = "ACTIVE UPTIME"
             cardIpLabel.text      = "IP ADDRESS"
             cardVersionLabel.text = "VERSION"
@@ -539,16 +488,13 @@ class MainActivity : AppCompatActivity() {
 
             when (BridgeVpnService.connectionState) {
                 BridgeVpnService.STATE_CONNECTED -> {
-                    btnConnect.text     = "DISCONNECT"
-                    bottomInfoText.text = "Internet traffic is securely tunneled through the bridge."
+                    bottomInfoText.text = "Traffic is tunneled through bridge"
                 }
                 BridgeVpnService.STATE_CONNECTING -> {
-                    btnConnect.text     = "CONNECTING..."
                     bottomInfoText.text = "Connecting to the bridge..."
                 }
                 else -> {
-                    btnConnect.text     = "START CONNECTION"
-                    bottomInfoText.text = "Internet traffic is not tunneled through the bridge."
+                    bottomInfoText.text = "Traffic is not tunneled"
                 }
             }
         }
@@ -559,16 +505,15 @@ class MainActivity : AppCompatActivity() {
     private fun updateUi(state: Int, error: String?) {
         updateLanguageUi()
 
-        // Apply distinct dynamic tints and alphas to concentric rings
+        // Apply distinct dynamic glow and ring strokes (no backgroundTintList so ring interiors stay transparent)
         if (state == BridgeVpnService.STATE_CONNECTED || state == BridgeVpnService.STATE_CONNECTING) {
-            logoRing.backgroundTintList  = android.content.res.ColorStateList.valueOf(android.graphics.Color.parseColor("#3800E5FF")) // 22%
-            logoRing2.backgroundTintList = android.content.res.ColorStateList.valueOf(android.graphics.Color.parseColor("#2100E5FF")) // 13%
-            logoRing3.backgroundTintList = android.content.res.ColorStateList.valueOf(android.graphics.Color.parseColor("#1200E5FF")) // 7%
+            logoRing.setBackgroundResource(R.drawable.orb_glow_active)
+            orbitRingView.setBackgroundResource(R.drawable.ring_orbit_active)
+            logoRing3.setBackgroundResource(R.drawable.ring_outer_active)
         } else {
-            val passiveTint = android.content.res.ColorStateList.valueOf(android.graphics.Color.parseColor("#12FFFFFF")) // 7% white
-            logoRing.backgroundTintList  = passiveTint
-            logoRing2.backgroundTintList = passiveTint
-            logoRing3.backgroundTintList = passiveTint
+            logoRing.setBackgroundResource(R.drawable.orb_glow_inactive)
+            orbitRingView.setBackgroundResource(R.drawable.ring_orbit_inactive)
+            logoRing3.setBackgroundResource(R.drawable.ring_outer_inactive)
         }
 
         // Card version value is always cyan
@@ -577,15 +522,14 @@ class MainActivity : AppCompatActivity() {
         when (state) {
             BridgeVpnService.STATE_CONNECTED -> {
                 if (isFirstLoad) {
-                    headerStatusDot.alpha = 1f
                     bottomStatusDot.alpha = 1f
                     startDotBreathingAnimation()
                 } else {
                     changeStatusDots(BridgeVpnService.STATE_CONNECTED)
                 }
                 logoInnerCircle.setBackgroundResource(R.drawable.orb_connected)
-                btnConnect.setBackgroundResource(R.drawable.btn_rect_active)
-                btnConnect.setTextColor(getColor(R.color.accent_green))
+                orbitDot.setBackgroundResource(R.drawable.orbit_dot_active)
+                startOrbitAnimation(fast = true)
 
                 uptimeText.setTextColor(getColor(R.color.text_primary)) // White when active
 
@@ -615,10 +559,6 @@ class MainActivity : AppCompatActivity() {
                 blobActive.visibility = View.VISIBLE
                 blobActive.alpha = 1f
 
-                // Start real ping checks
-                pingHandler.removeCallbacks(pingRunnable)
-                pingHandler.post(pingRunnable)
-
                 // Start pulse animation on concentric rings
                 startPulseAnimation()
 
@@ -632,15 +572,14 @@ class MainActivity : AppCompatActivity() {
             }
             BridgeVpnService.STATE_CONNECTING -> {
                 if (isFirstLoad) {
-                    headerStatusDot.alpha = 0f
                     bottomStatusDot.alpha = 0f
                     stopDotBreathingAnimation()
                 } else {
                     changeStatusDots(BridgeVpnService.STATE_CONNECTING)
                 }
                 logoInnerCircle.setBackgroundResource(R.drawable.orb_disconnected)
-                btnConnect.setBackgroundResource(R.drawable.btn_rect_connecting)
-                btnConnect.setTextColor(android.graphics.Color.parseColor("#A600E5FF")) // 65% cyan
+                orbitDot.setBackgroundResource(R.drawable.orbit_dot_active)
+                startOrbitAnimation(fast = true)
 
                 uptimeText.setTextColor(android.graphics.Color.parseColor("#30FFFFFF")) // Dimmed
 
@@ -669,24 +608,19 @@ class MainActivity : AppCompatActivity() {
                 // Hide active ambient blob
                 blobActive.visibility = View.GONE
 
-                // Start real ping checks
-                pingHandler.removeCallbacks(pingRunnable)
-                pingHandler.post(pingRunnable)
-
                 // Start pulse animation on concentric rings
                 startPulseAnimation()
             }
             else -> { // STATE_DISCONNECTED
                 if (isFirstLoad) {
-                    headerStatusDot.alpha = 0f
                     bottomStatusDot.alpha = 0f
                     stopDotBreathingAnimation()
                 } else {
                     changeStatusDots(BridgeVpnService.STATE_DISCONNECTED)
                 }
                 logoInnerCircle.setBackgroundResource(R.drawable.orb_disconnected)
-                btnConnect.setBackgroundResource(R.drawable.btn_rect_inactive)
-                btnConnect.setTextColor(getColor(R.color.text_primary)) // White on inactive button
+                orbitDot.setBackgroundResource(R.drawable.orbit_dot_inactive)
+                startOrbitAnimation(fast = false)
 
                 uptimeText.setTextColor(android.graphics.Color.parseColor("#30FFFFFF")) // Dimmed
 
@@ -719,10 +653,6 @@ class MainActivity : AppCompatActivity() {
                 uptimeText.text = "00:00:00"
 
                 mainHandler.removeCallbacks(uptimeRunnable)
-
-                // Stop real ping checks
-                pingHandler.removeCallbacks(pingRunnable)
-                pingText.visibility = View.GONE
 
                 // Hide active ambient blob
                 blobActive.visibility = View.GONE
@@ -810,21 +740,33 @@ class MainActivity : AppCompatActivity() {
         logoRing3.alpha  = 1f
     }
 
+    private var currentOrbitFast: Boolean? = null
+
+    private fun startOrbitAnimation(fast: Boolean) {
+        if (currentOrbitFast == fast && orbitAnimator?.isRunning == true) return
+        currentOrbitFast = fast
+        orbitAnimator?.cancel()
+        val startRot = logoRing2.rotation % 360f
+        orbitAnimator = ObjectAnimator.ofFloat(logoRing2, "rotation", startRot, startRot + 360f).apply {
+            duration = if (fast) 6000L else 18000L
+            repeatCount = android.animation.ValueAnimator.INFINITE
+            interpolator = android.view.animation.LinearInterpolator()
+            start()
+        }
+    }
+
     private fun startDotBreathingAnimation() {
         stopDotBreathingAnimation()
 
         val repeatInfinite = android.animation.ValueAnimator.INFINITE
         val interp = AccelerateDecelerateInterpolator()
 
-        val animHeader = ObjectAnimator.ofFloat(headerStatusDot, "alpha", 1f, 0.15f, 1f).apply {
-            duration = 2000; repeatCount = repeatInfinite; interpolator = interp
-        }
         val animBottom = ObjectAnimator.ofFloat(bottomStatusDot, "alpha", 1f, 0.15f, 1f).apply {
             duration = 2000; repeatCount = repeatInfinite; interpolator = interp
         }
 
         dotAnimatorSet = AnimatorSet().apply {
-            playTogether(animHeader, animBottom)
+            play(animBottom)
             start()
         }
     }
@@ -842,13 +784,11 @@ class MainActivity : AppCompatActivity() {
             else -> 0f
         }
 
-        // Fade both dots to targetAlpha
-        fadeTransitionDot(headerStatusDot, targetAlpha) {
+        fadeTransitionDot(bottomStatusDot, targetAlpha) {
             if (state == BridgeVpnService.STATE_CONNECTED) {
                 startDotBreathingAnimation()
             }
         }
-        fadeTransitionDot(bottomStatusDot, targetAlpha, null)
     }
 
     private fun fadeTransitionDot(dotView: View, targetAlpha: Float, onComplete: (() -> Unit)?) {
@@ -1612,29 +1552,48 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun savePendingInstallApk(file: File) {
+        pendingInstallApkFile = file
+        getSharedPreferences("mproxy_bridge_prefs", Context.MODE_PRIVATE)
+            .edit()
+            .putString("pending_install_apk_path", file.absolutePath)
+            .apply()
+    }
+
+    private fun getPendingInstallApk(): File? {
+        pendingInstallApkFile?.let { if (it.exists()) return it }
+        val path = getSharedPreferences("mproxy_bridge_prefs", Context.MODE_PRIVATE)
+            .getString("pending_install_apk_path", null) ?: return null
+        return File(path).takeIf { it.exists() }
+    }
+
+    private fun clearPendingInstallApk() {
+        pendingInstallApkFile = null
+        getSharedPreferences("mproxy_bridge_prefs", Context.MODE_PRIVATE)
+            .edit()
+            .remove("pending_install_apk_path")
+            .apply()
+    }
+
     private fun installApk(file: File) {
         if (!file.exists()) return
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             if (!packageManager.canRequestPackageInstalls()) {
-                pendingInstallApkFile = file
+                savePendingInstallApk(file)
                 val settingsIntent = Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES).apply {
                     data = Uri.parse("package:$packageName")
-                    flags = Intent.FLAG_ACTIVITY_NEW_TASK
                 }
-                startActivity(settingsIntent)
-                val msg = if (currentLang == "TR") {
-                    "Lütfen bilinmeyen uygulamaları yükleme iznini verin."
-                } else {
-                    "Please allow installing unknown apps."
-                }
-                Toast.makeText(this, msg, Toast.LENGTH_LONG).show()
+                unknownSourcesLauncher.launch(settingsIntent)
+                Toast.makeText(this, "Lütfen bilinmeyen uygulamaları yükleme iznini verin.", Toast.LENGTH_LONG).show()
                 return
             }
         }
 
+        clearPendingInstallApk()
+
         val intent = Intent(Intent.ACTION_VIEW).apply {
-            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
                 val authority = "$packageName.fileprovider"
                 val apkUri = FileProvider.getUriForFile(this@MainActivity, authority, file)
